@@ -1696,7 +1696,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 588.0]
+    coordinate: [1208, 692.0]
     rotation: 0
     state: disabled
 - name: nanosdr_sink_0
@@ -1722,7 +1722,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 836.0]
+    coordinate: [1208, 940.0]
     rotation: 0
     state: disabled
 - name: nanosdr_source
@@ -2811,7 +2811,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 484.0]
+    coordinate: [1208, 588.0]
     rotation: 0
     state: disabled
 - name: tx_freq_sink_0
@@ -2892,7 +2892,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 1108.0]
+    coordinate: [1208, 1212.0]
     rotation: 0
     state: disabled
 - name: tx_mod_info
@@ -2913,7 +2913,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [576, 476.0]
+    coordinate: [616, 580.0]
     rotation: 0
     state: disabled
 - name: tx_mod_info_0
@@ -2934,7 +2934,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [576, 876.0]
+    coordinate: [616, 980.0]
     rotation: 0
     state: disabled
 - name: tx_mod_info_0_0
@@ -2973,7 +2973,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [760, 492.0]
+    coordinate: [800, 596.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int1
@@ -2994,7 +2994,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [576, 572.0]
+    coordinate: [616, 676.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int1_gate
@@ -3012,7 +3012,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [760, 588.0]
+    coordinate: [800, 692.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int2
@@ -3033,7 +3033,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [576, 668.0]
+    coordinate: [616, 772.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int2_gate
@@ -3051,7 +3051,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [760, 684.0]
+    coordinate: [800, 788.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int3
@@ -3072,7 +3072,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [576, 772.0]
+    coordinate: [616, 876.0]
     rotation: 0
     state: disabled
 - name: tx_mod_int3_gate
@@ -3090,7 +3090,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [760, 788.0]
+    coordinate: [800, 892.0]
     rotation: 0
     state: disabled
 - name: tx_modulated_wave_add
@@ -3108,7 +3108,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [984, 600.0]
+    coordinate: [1024, 704.0]
     rotation: 0
     state: disabled
 - name: tx_waterfall_sink
@@ -3169,7 +3169,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 380.0]
+    coordinate: [1208, 484.0]
     rotation: 0
     state: disabled
 - name: tx_waterfall_sink_0
@@ -3230,7 +3230,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [1168, 1004.0]
+    coordinate: [1208, 1108.0]
     rotation: 0
     state: disabled
 - name: tx_zmq_info_file_source
@@ -3351,7 +3351,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [288, 596.0]
+    coordinate: [328, 700.0]
     rotation: 0
     state: disabled
 - name: zmq_bits_in_0
@@ -3374,7 +3374,7 @@ blocks:
     bus_sink: false
     bus_source: false
     bus_structure: null
-    coordinate: [288, 860.0]
+    coordinate: [328, 964.0]
     rotation: 0
     state: disabled
 - name: zmq_info_bits_out
