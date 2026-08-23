@@ -2697,7 +2697,7 @@ blocks:
     alias: ''
     begin_tag: pmt.PMT_NIL
     comment: Red Interf One
-    file: /home/welt/GNU_Ratio_Sim/FDU Data/red_broadcast_1M_baseband_iq.cfile
+    file: ''
     length: '0'
     maxoutbuf: '0'
     minoutbuf: '0'
@@ -3240,7 +3240,7 @@ blocks:
     alias: ''
     begin_tag: pmt.PMT_NIL
     comment: Red Interf One
-    file: /home/welt/GNU_Ratio_Sim/RMUC2026-NC/records/rx_wideband_20260729_223416_0002.cfile
+    file: ''
     length: '0'
     maxoutbuf: '0'
     minoutbuf: '0'
@@ -3262,7 +3262,7 @@ blocks:
     alias: ''
     begin_tag: pmt.PMT_NIL
     comment: Red Interf One
-    file: /home/welt/GNU_Ratio_Sim/RMUC2026-NC/records/Red_int_wideband.cfile
+    file: ''
     length: '0'
     maxoutbuf: '0'
     minoutbuf: '0'
@@ -3284,7 +3284,7 @@ blocks:
     alias: ''
     begin_tag: pmt.PMT_NIL
     comment: Red Interf One
-    file: /home/welt/GNU_Ratio_Sim/RMUC2026-NC/records/Red_info55_wideband.cfile
+    file: ''
     length: '0'
     maxoutbuf: '0'
     minoutbuf: '0'
