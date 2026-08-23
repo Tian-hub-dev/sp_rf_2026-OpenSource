@@ -58,7 +58,6 @@ SDR一个用来接收，两个用来发射。
 │   ├── rmuc_node.py                  # 脚本模式入口
 │   └── rmuc_ros2_node.py             # ROS 2 入口
 ├── CMakeLists.txt、package.xml       # ROS 2 构建与安装配置
-├── 8.3_adaptive_training.zip         # 全国赛8.3适应性训练部分基带数据内录
 └── setup.py、setup.cfg               # Python 包安装配置
 ~~~
 
