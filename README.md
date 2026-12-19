@@ -1,6 +1,6 @@
-# RMUC2026-NC：雷达无线链路仿真与 NanoSDR 工程
+# RoboMaster 雷达无线链路仿真与 NanoSDR 工程
 
-本工程实现 RoboMaster 2026 雷达无线链路的协议生成、GFSK 调制/解调、NanoSDR 控制和网页调试界面。它既可在没有硬件时完成纯软件协议回环，也可接入 NanoSDR 完成单机回环、独立发射、独立接收及多机部署调试。
+本工程支持 RoboMaster 2027 V1.0.0 雷达无线业务包的收发、网页调试和 ROS 2 发布。NanoSDR 台架回环沿用现有 GFSK 波形，比赛空口参数需要用 2027 官方规格或信号源另行核对。它既可在没有硬件时完成纯软件协议回环，也可接入 NanoSDR 完成单机回环、独立发射、独立接收及多机部署调试。
 
 Python 负责协议、状态、网页 GUI、ROS 2 和 GNU Radio 的通信；GNU Radio 负责调制、解调、SDR 收发、频谱显示和功率遥测。两者通过本机 ZMQ 数据链路与 XMLRPC 参数控制链路协作。
 
@@ -299,6 +299,8 @@ ros2 topic pub --once /rmuc/demod_config \
 | **/rmuc/rx/packet_0x0a05** | 0x0A05 机器人增益与哨兵姿态 |
 | **/rmuc/rx/packet_0x0a06** | 0x0A06 干扰波密钥 |
 
+2027 版沿用话题名，更新了 0x0A01～0x0A05 的消息字段。升级后重新构建并加载 ROS 2 包。
+
 ## 7. 运行后的预期效果
 
 | 场景 | 正常现象 |
@@ -332,7 +334,7 @@ GNU Radio 功率遥测 ──> ZMQ ──> SdrParameterController ──> RX gai
 ~~~
 
 - **coder.py** 处理 CRC、串口包与 27 字节空口帧；空口帧由 8 字节 Access Code、4 字节固定 Header 和 15 字节 Payload 组成。
-- **tx.py** 以默认 10 Hz 生成数据；信息波业务包按连续字节流填充，干扰波密钥包在 15 字节 Payload 内改变 SOF 偏移，用于覆盖不同空口对齐情况。
+- **tx.py** 默认每秒发送 10 个空口周期，每周期有 135 B 的空口 Payload。信息波按命令轮询，跨周期时续发当前帧。五类信息包全部启用时，理论上每类约 9 Hz，台架验证应记录接收端实测频率。
 - **rx.py** 从两条解调比特流中重建空口帧、串口帧和 0x0A01 至 0x0A06 业务包。
 - **state.py** 将网页或 ROS 2 的选择转换为完整 SDR 参数快照；**sdr_control.py** 通过 XMLRPC 下发，并依据 GRC 功率遥测自适应调整 RX gain。
 

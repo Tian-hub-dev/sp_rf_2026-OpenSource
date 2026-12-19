@@ -19,6 +19,8 @@ import time
 from .constants import (
     BIT_RATE_HZ,
     CMD_MAX_AIR_PACKETS,
+    FIELD_STATUS_LAYOUT,
+    FIELD_STATUS_OPTIONS,
     GFSK_BT,
     GFSK_GAUSSIAN_SPAN,
     GFSK_MODULATION,
@@ -200,21 +202,22 @@ class TxConfig:
     })
 
     secret_key: str = "ABC123"
-    positions: list[tuple[int, int]] = field(default_factory=lambda: [(150, 150)] * 6)
-    hps: list[int] = field(default_factory=lambda: [500, 500, 250, 250, 400])
-    ammo: list[int] = field(default_factory=lambda: [100, 50, 50, 500, 200])
+    positions: list[tuple[int, int]] = field(default_factory=lambda: [(150, 150)] * 4)
+    hps: list[int] = field(default_factory=lambda: [500, 250, 250, 400])
+    ammo: list[int] = field(default_factory=lambda: [100, 50, 50, 200])
 
     remain_coins: int = 200
     total_coins: int = 600
-    status_flags: int = 0
+    activation_flags: int = 0
+    terrain_control_flags: int = 0
 
     buff_hero: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
-    buff_eng: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_inf3: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_inf4: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_sentry: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0, 1])
-    # 0x0A05 V2 新增的主要状态，顺序为英雄、工程、步兵3、步兵4、哨兵。
-    robot_statuses: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    # 顺序为重装、步兵3、步兵4、哨兵。
+    robot_statuses: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+    armor_reinforcement_mm: list[int] = field(default_factory=lambda: [0, 0, 0])
 
 
 @dataclass
@@ -360,6 +363,8 @@ class RuntimeState:
         data["sdr_params"] = self.build_sdr_params()
         data["counters"]["parse_success_rate"] = self.counters.parse_success_rate
         data["cmd_max_air_packets"] = CMD_MAX_AIR_PACKETS
+        data["field_status_layout"] = FIELD_STATUS_LAYOUT
+        data["field_status_options"] = FIELD_STATUS_OPTIONS
         return data
 
     # ==================== SDR 参数快照 ====================

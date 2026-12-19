@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""RMUC2026-NC 发送线程
+"""RMUC 雷达发送线程
 
 本模块实现协议节点的发送侧逻辑：
 - 从 RuntimeState.tx 读取当前网页发送配置；
 - 使用 coder.SerialFrameBuilder 生成 0x0A01 ~ 0x0A06 串口协议帧；
 - 将串口帧组织成 15 字节空口 Payload，并封装为 packed bytes 形式的空口帧；
 - 通过 sdr_link.SdrLink.send_bytes() 推送给虚拟 SDR 或 GNU Radio ZMQ 数据面；
-- 支持随机化发送内容、60 秒信息波偏移/包顺序重置、字节级平滑发送和前端动态配置更新。
+- 支持随机化发送内容、按容量轮询信息包、字节级平滑发送和前端动态配置更新。
 
 设计边界：
 - TX 侧只输出 packed bytes，不负责 bit 展开；
@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
 import os
 import random
 import string
@@ -31,6 +30,8 @@ from .constants import (
     AIR_PACKETS_PER_CYCLE,
     AIR_PAYLOAD_BYTES_PER_CYCLE,
     AIR_PAYLOAD_LEN,
+    FIELD_STATUS_LAYOUT,
+    FIELD_STATUS_OPTIONS,
     WaveType,
 )
 from .sdr_link import SdrLink, TxChannel
@@ -76,29 +77,7 @@ TX_RATE_LOG_INTERVAL_SEC = 1.0
 """TX 实时发送字节数打印周期，单位秒。"""
 
 
-INFO_STREAM_OFFSET_RESET_SEC = 60.0
-"""信息波流式填充偏移重置周期，单位秒。"""
-
-
-# ==================== 信息波流式填充状态 ====================
-
-@dataclass
-class InfoPayloadStreamState:
-    """信息波连续 Payload 填充状态。
-
-    信息波不是每个周期独立随机摆放，而是将 0x0A01~0x0A05 串口帧字节视为
-    连续字节流。每个发送周期取 135 字节覆盖 9 个空口包 Payload；未放入当前
-    周期的尾部字节会保留到下一个周期继续填入。
-
-    每 60 秒重置一次流状态：
-    - 清空 carry_bytes；
-    - 生成 0~14 字节随机偏置填充，该偏置只影响重置后的第一个周期；
-    - 完全随机打乱 0x0A01~0x0A05 的拼接顺序，并保持到下一次重置。
-    """
-
-    carry_bytes: bytes
-    expires_at: float
-    frame_order: tuple[str, ...]
+INFO_COMMANDS = ("0x0A01", "0x0A02", "0x0A03", "0x0A04", "0x0A05")
 
 
 # ==================== TX 工作线程 ====================
@@ -107,7 +86,7 @@ class TxWorker:
     """发送线程：生成空口帧 packed bytes，并以小块形式推送到 SDR 数据链路。
 
     发送策略：
-    - 信息波承载 0x0A01 ~ 0x0A05，每 60 秒完全随机重置拼接顺序；
+    - 信息波按顺序轮询 0x0A01 ~ 0x0A05，跨周期时继续发送未发完的帧；
     - 干扰波承载 0x0A06，每个周期在前 15 字节内随机选择 SOF 偏移位置；
     - 一个发送周期包含 9 个空口包，每个空口包承载 15 字节 Payload；
     - 内部维护 packed bytes 缓冲区，按 10 ms 小块平滑输出，避免一次性突发大块数据。
@@ -129,7 +108,8 @@ class TxWorker:
         self.rate_hz = float(rate_hz)
         self.serial_frame_builder = SerialFrameBuilder()
 
-        self._info_stream_state: InfoPayloadStreamState | None = None
+        self._info_frame_tail = b""
+        self._next_info_command = 0
 
         self._byte_buffer: deque[list[tuple[TxChannel, WaveType, bytes]]] = deque()
         self._byte_buffer_size = 0
@@ -273,7 +253,8 @@ class TxWorker:
 
     def _clear_generated_data(self, *, clear_buffer: bool) -> None:
         """清空已经生成但尚未发送的数据状态和可选字节缓冲区。"""
-        self._info_stream_state = None
+        self._info_frame_tail = b""
+        self._next_info_command = 0
         if clear_buffer:
             self._byte_buffer.clear()
             self._byte_buffer_size = 0
@@ -324,43 +305,28 @@ class TxWorker:
     def _build_next_payload_cycle(self, wave_type: WaveType) -> tuple[bytes, int]:
         """构造下一个 135 字节 Payload 周期。"""
         if wave_type == WaveType.INFO:
-            return self._build_info_payload_cycle(time.perf_counter())
+            return self._build_info_payload_cycle()
 
         return self._build_interference_payload_cycle()
 
-    def _build_info_payload_cycle(self, now: float) -> tuple[bytes, int]:
-        """构造信息波 135 字节 Payload 周期。
+    def _build_info_payload_cycle(self) -> tuple[bytes, int]:
+        """填满一个空口周期，只保留最后一条帧的未发尾部。"""
+        payload = bytearray(self._info_frame_tail)
+        self._info_frame_tail = b""
+        enabled = self.state.tx.enabled_cmds
+        frame_count = 0
+        if any(enabled[command] for command in INFO_COMMANDS):
+            while len(payload) < AIR_PAYLOAD_BYTES_PER_CYCLE:
+                command = INFO_COMMANDS[self._next_info_command]
+                self._next_info_command = (self._next_info_command + 1) % len(INFO_COMMANDS)
+                if enabled[command]:
+                    payload.extend(self._build_info_serial_frame(command))
+                    frame_count += 1
 
-        算法：
-        1. 每 60 秒重置信息流状态；
-        2. 重置时清空上一轮 carry，并加入 0~14 字节随机偏移填充；
-        3. 重置时完全随机打乱 0x0A01~0x0A05 的拼接顺序；
-        4. 在 60 秒窗口内按该随机顺序拼接当前周期串口帧；
-        5. 将 carry + 当前信息流组成至多约 150 字节的新数组；
-        6. 前 135 字节覆盖本周期 9 个空口包 Payload；
-        7. 剩余字节保留到下一个周期继续填入。
-        """
-        if self._info_stream_state is None or now >= self._info_stream_state.expires_at:
-            initial_offset = random.randrange(AIR_PAYLOAD_LEN)
-            self._info_stream_state = InfoPayloadStreamState(
-                carry_bytes=os.urandom(initial_offset),
-                expires_at=now + INFO_STREAM_OFFSET_RESET_SEC,
-                frame_order=self._random_info_frame_order(),
-            )
-
-        serial_frames = self._build_info_serial_frames(self._info_stream_state.frame_order)
-        ordered_info_bytes = b"".join(serial_frames)
-
-        combined = self._info_stream_state.carry_bytes + ordered_info_bytes
-
-        payload_cycle = bytearray(os.urandom(AIR_PAYLOAD_BYTES_PER_CYCLE))
-        copy_len = min(AIR_PAYLOAD_BYTES_PER_CYCLE, len(combined))
-        if copy_len:
-            payload_cycle[:copy_len] = combined[:copy_len]
-
-        self._info_stream_state.carry_bytes = combined[AIR_PAYLOAD_BYTES_PER_CYCLE:]
-
-        return bytes(payload_cycle), len(serial_frames)
+        if len(payload) < AIR_PAYLOAD_BYTES_PER_CYCLE:
+            payload.extend(os.urandom(AIR_PAYLOAD_BYTES_PER_CYCLE - len(payload)))
+        self._info_frame_tail = bytes(payload[AIR_PAYLOAD_BYTES_PER_CYCLE:])
+        return bytes(payload[:AIR_PAYLOAD_BYTES_PER_CYCLE]), frame_count
 
     def _build_interference_payload_cycle(self) -> tuple[bytes, int]:
         """构造干扰波 135 字节 Payload 周期。
@@ -381,49 +347,26 @@ class TxWorker:
 
     # ==================== 串口帧构造 ====================
 
-    def _build_info_serial_frames(self, frame_order: tuple[str, ...]) -> list[bytes]:
-        """根据 60 秒窗口内的随机顺序构造信息波串口帧列表。"""
+    def _build_info_serial_frame(self, command: str) -> bytes:
+        """用当前发送配置生成轮到的业务帧。"""
         tx = self.state.tx
-        frames: list[bytes] = []
-
-        for cmd_id in frame_order:
-            if not tx.enabled_cmds.get(cmd_id, True):
-                continue
-
-            if cmd_id == "0x0A01":
-                frames.append(self.serial_frame_builder.robot_position_0x0A01(tx.positions))
-            elif cmd_id == "0x0A02":
-                frames.append(self.serial_frame_builder.robot_hp_0x0A02(tx.hps))
-            elif cmd_id == "0x0A03":
-                frames.append(self.serial_frame_builder.robot_ammo_0x0A03(tx.ammo))
-            elif cmd_id == "0x0A04":
-                frames.append(
-                    self.serial_frame_builder.field_status_0x0A04(
-                        tx.remain_coins,
-                        tx.total_coins,
-                        tx.status_flags,
-                    )
-                )
-            elif cmd_id == "0x0A05":
-                frames.append(
-                    self.serial_frame_builder.robot_buff_0x0A05(
-                        tx.buff_hero,
-                        tx.buff_eng,
-                        tx.buff_inf3,
-                        tx.buff_inf4,
-                        tx.buff_sentry,
-                        tx.robot_statuses,
-                    )
-                )
-
-        return frames
-
-    @staticmethod
-    def _random_info_frame_order() -> tuple[str, ...]:
-        """生成 0x0A01~0x0A05 的完全随机拼接顺序。"""
-        frame_order = ["0x0A01", "0x0A02", "0x0A03", "0x0A04", "0x0A05"]
-        random.shuffle(frame_order)
-        return tuple(frame_order)
+        builder = self.serial_frame_builder
+        if command == "0x0A01":
+            return builder.robot_position_0x0A01(tx.positions)
+        if command == "0x0A02":
+            return builder.robot_hp_0x0A02(tx.hps)
+        if command == "0x0A03":
+            return builder.robot_ammo_0x0A03(tx.ammo)
+        if command == "0x0A04":
+            return builder.field_status_0x0A04(
+                tx.remain_coins, tx.total_coins, tx.activation_flags, tx.terrain_control_flags,
+            )
+        if command == "0x0A05":
+            return builder.robot_buff_0x0A05(
+                tx.buff_hero, tx.buff_inf3, tx.buff_inf4, tx.buff_sentry,
+                tx.robot_statuses, tx.armor_reinforcement_mm,
+            )
+        raise ValueError(f"unexpected information command: {command}")
 
     def _build_interference_serial_frames(self) -> list[bytes]:
         """根据当前 TX 状态构造干扰波串口帧列表。"""
@@ -446,19 +389,21 @@ class TxWorker:
 
         tx.positions = [
             (random.randint(*FIELD_X_RANGE_CM), random.randint(*FIELD_Y_RANGE_CM))
-            for _ in range(6)
+            for _ in range(4)
         ]
-        tx.hps = [random.randint(*ROBOT_HP_RANGE) for _ in range(5)]
-        tx.ammo = [random.randint(*AMMO_RANGE) for _ in range(5)]
+        tx.hps = [random.randint(*ROBOT_HP_RANGE) for _ in range(4)]
+        tx.ammo = [random.randint(*AMMO_RANGE) for _ in range(4)]
         tx.remain_coins = random.randint(*COIN_RANGE)
         tx.total_coins = random.randint(tx.remain_coins, COIN_RANGE[1])
-        tx.status_flags = random.randint(0, 0xFFFF)
+        for word, fields in FIELD_STATUS_LAYOUT.items():
+            flags = sum(random.randrange(len(FIELD_STATUS_OPTIONS[kind])) << shift for shift, _, _, kind in fields)
+            setattr(tx, word, flags)
+        tx.armor_reinforcement_mm = [random.randint(0, 150) for _ in range(3)]
         tx.buff_hero = self._random_buff()
-        tx.buff_eng = self._random_buff()
         tx.buff_inf3 = self._random_buff()
         tx.buff_inf4 = self._random_buff()
         tx.buff_sentry = self._random_buff() + [random.randint(1, 6)]
-        tx.robot_statuses = [random.randint(0, 3) for _ in range(5)]
+        tx.robot_statuses = [random.randint(0, 3) for _ in range(4)]
 
     @staticmethod
     def _random_buff() -> list[int]:
@@ -485,7 +430,7 @@ class TxWorker:
         参数:
             patch: GUI 或 node 传入的配置变更字典。
             reset_source_on_category_change: 发送源类别变化时是否清空状态和缓冲区。
-            clear_on_payload_change: payload 数据变化时是否清空状态和缓冲区。
+            clear_on_payload_change: 单发射源干扰波的 payload 变化时是否清空缓冲区。
 
         返回:
             True 表示发送源类别发生变化，例如信息波切到干扰波或干扰等级改变。
@@ -501,7 +446,9 @@ class TxWorker:
             if reset_source_on_category_change and source_changed:
                 self._clear_generated_data(clear_buffer=True)
             elif clear_on_payload_change and payload_changed:
-                self._clear_generated_data(clear_buffer=True)
+                if self.state.tx.wave_type == WaveType.INTERFERE and not self.state.tx.second_source_enabled:
+                    self._clear_generated_data(clear_buffer=True)
+                # 信息波继续发完已生成的帧，轮到下一帧时读取最新配置。
 
         self.state.log("TX 配置已更新")
         return source_changed
@@ -559,13 +506,13 @@ class TxWorker:
                 payload_changed = True
 
         if "hps" in patch:
-            hps = self._parse_int_list(patch["hps"], expected_len=5)
+            hps = self._parse_int_list(patch["hps"], expected_len=4, limits=(0xFFFF,) * 4)
             if hps is not None:
                 tx.hps = hps
                 payload_changed = True
 
         if "ammo" in patch:
-            ammo = self._parse_int_list(patch["ammo"], expected_len=5)
+            ammo = self._parse_int_list(patch["ammo"], expected_len=4, limits=(0xFFFF,) * 4)
             if ammo is not None:
                 tx.ammo = ammo
                 payload_changed = True
@@ -575,21 +522,26 @@ class TxWorker:
                 payload_changed = True
 
         if "remain_coins" in patch:
-            tx.remain_coins = int(patch["remain_coins"])
+            tx.remain_coins = max(0, min(0xFFFF, int(patch["remain_coins"])))
             payload_changed = True
 
         if "total_coins" in patch:
-            tx.total_coins = int(patch["total_coins"])
+            tx.total_coins = max(0, min(0xFFFF, int(patch["total_coins"])))
             payload_changed = True
 
-        if "status_flags" in patch:
-            tx.status_flags = int(str(patch["status_flags"]), 0)
-            payload_changed = True
+        for word in FIELD_STATUS_LAYOUT:
+            if word in patch:
+                value = int(str(patch[word]), 0)
+                setattr(tx, word, max(0, min(0xFFFFFFFF, value)))
+                payload_changed = True
 
-        if "robot_statuses" in patch:
-            parsed_statuses = self._parse_int_list(patch["robot_statuses"], expected_len=5)
-            if parsed_statuses is not None:
-                tx.robot_statuses = parsed_statuses
+        for name, limits in (
+            ("robot_statuses", (3,) * 4),
+            ("armor_reinforcement_mm", (0xFFFF,) * 3),
+        ):
+            parsed = self._parse_int_list(patch.get(name), expected_len=len(limits), limits=limits)
+            if parsed is not None:
+                setattr(tx, name, parsed)
                 payload_changed = True
 
         return payload_changed
@@ -599,14 +551,18 @@ class TxWorker:
         changed = False
         for attr_name, expected_len in (
             ("buff_hero", 5),
-            ("buff_eng", 5),
             ("buff_inf3", 5),
             ("buff_inf4", 5),
             ("buff_sentry", 6),
         ):
             values = buffs.get(attr_name)
-            parsed = self._parse_int_list(values, expected_len=expected_len)
+            limits = (0xFF, 0xFFFF, 0xFF, 0xFF, 0xFFFF)
+            if expected_len == 6:
+                limits += (6,)
+            parsed = self._parse_int_list(values, expected_len=expected_len, limits=limits)
             if parsed is not None:
+                if attr_name == "buff_sentry":
+                    parsed[-1] = max(1, parsed[-1])
                 setattr(self.state.tx, attr_name, parsed)
                 changed = True
 
@@ -622,27 +578,27 @@ class TxWorker:
     @staticmethod
     def _parse_positions(raw_positions) -> list[tuple[int, int]] | None:
         """解析前端 positions 字段，兼容 dict 和二元序列两种格式。"""
-        if not isinstance(raw_positions, list) or len(raw_positions) != 6:
+        if not isinstance(raw_positions, list) or len(raw_positions) != 4:
             return None
 
         parsed: list[tuple[int, int]] = []
         for item in raw_positions:
             if isinstance(item, dict):
-                parsed.append((int(item.get("x", 0)), int(item.get("y", 0))))
+                x, y = item.get("x", 0), item.get("y", 0)
             elif isinstance(item, (list, tuple)) and len(item) >= 2:
-                parsed.append((int(item[0]), int(item[1])))
+                x, y = item[:2]
             else:
                 return None
-
+            parsed.append((max(-32768, min(32767, int(x))), max(-32768, min(32767, int(y)))))
         return parsed
 
     @staticmethod
-    def _parse_int_list(raw_values, *, expected_len: int) -> list[int] | None:
-        """解析固定长度整数列表。"""
+    def _parse_int_list(raw_values, *, expected_len: int, limits: tuple[int, ...]) -> list[int] | None:
+        """解析固定长度的无符号字段，保证数值能写入对应的协议位宽。"""
         if not isinstance(raw_values, list) or len(raw_values) != expected_len:
             return None
 
-        return [int(value) for value in raw_values]
+        return [max(0, min(limit, int(value))) for value, limit in zip(raw_values, limits)]
 
     def _source_category(self) -> tuple[str, int, int]:
         """返回影响空口数据源类别的关键信息。"""
@@ -657,6 +613,5 @@ class TxWorker:
 
 
 __all__ = [
-    "InfoPayloadStreamState",
     "TxWorker",
 ]

@@ -223,7 +223,8 @@
           <tbody id="robots"></tbody>
         </table>
         <div id="sentryPosture" class="hint" style="margin-top:8px;">哨兵姿态：--</div>
-        <div id="fieldStatusView" class="status-grid"></div>
+        <div id="armorReinforcementView" class="hint">装甲加固区：--</div>
+        <div id="fieldStatusView"></div>
       </section>
       <section class="log-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
@@ -281,9 +282,8 @@
       <div class="grid3">
         <div><label>对方剩余金币</label><input id="remain" type="number" oninput="markTxDataDirty()"></div>
         <div><label>对方总金币</label><input id="total" type="number" oninput="markTxDataDirty()"></div>
-        <div><label>状态位预览</label><input id="flags" readonly></div>
       </div>
-      <div id="fieldStatusFields" class="status-grid"></div>
+      <div id="fieldStatusFields"></div>
     </div>
     <section class="packet-card rx-area" data-packet-card="0x0A04">
       <div class="cmd-title"><span>0x0A04 接收空口包</span><span id="packet-title-0A04">等待解析</span><button class="secondary packet-pause" data-pause-cmd="0x0A04" onclick="togglePacketPause('0x0A04', this)">暂停</button></div>
@@ -294,6 +294,7 @@
       <div class="cmd-title"><span>0x0A05 增益状态与哨兵姿态</span><span>每组：回血、冷却、防御、易伤、攻击；另含姿态和主要状态</span></div>
       <label><input data-cmd-enabled="0x0A05" type="checkbox" style="width:auto;margin-right:6px;" onchange="markTxDataDirty()">启用 0x0A05</label>
       <div id="buffFields" class="stack"></div>
+      <div id="armorReinforcementFields" class="grid3"></div>
       <div id="robotStatusFields" class="grid3"></div>
     </div>
     <section class="packet-card rx-area" data-packet-card="0x0A05">
@@ -318,30 +319,12 @@ const packetPaused = {};
 const flashSeq = {};
 const flashUntil = {};
 const packetOrder = ['0x0A06','0x0A01','0x0A02','0x0A03','0x0A04','0x0A05'];
-const robots = [
-  ['hero','英雄'], ['eng','工程'], ['inf3','步兵3'], ['inf4','步兵4'], ['aerial','空中'], ['sentry','哨兵']
-];
-const hpNames = [['hero','英雄'], ['eng','工程'], ['inf3','步兵3'], ['inf4','步兵4'], ['sentry','哨兵']];
-const ammoNames = [['hero','英雄'], ['inf3','步兵3'], ['inf4','步兵4'], ['aerial','空中'], ['sentry','哨兵']];
-const buffNames = [['buff_hero','英雄'], ['buff_eng','工程'], ['buff_inf3','步兵3'], ['buff_inf4','步兵4'], ['buff_sentry','哨兵']];
-const buffLabels = ['回血增益','热量冷却增益','防御增益','易伤状态','攻击增益','哨兵姿态'];
-const robotStatusNames = [['hero','英雄'], ['eng','工程'], ['inf3','步兵3'], ['inf4','步兵4'], ['sentry','哨兵']];
+const robots = [['hero','重装'], ['inf3','步兵3'], ['inf4','步兵4'], ['sentry','哨兵']];
+const buffLabels = ['回血增益','热量冷却增益','防御增益','负防御增益','攻击增益','哨兵姿态'];
 const robotStatusLabels = ['存活', '战亡', '无敌不虚弱', '无敌且虚弱'];
-const fieldItems = [
-  {key:'enemy_supply_zone', label:'bit 0：对方补给区占领状态', type:'binary', bit:0},
-  {key:'enemy_center_highland', label:'bit 1-2：对方中央高地的占领状态', type:'owner', shift:1, allowBoth:false},
-  {key:'enemy_trapezoid_highland', label:'bit 3：对方梯形高地的占领状态', type:'binary', bit:3},
-  {key:'enemy_fortress_buff', label:'bit 4-5：对方堡垒增益点的占领状态', type:'owner', shift:4, allowBoth:true},
-  {key:'enemy_outpost_buff', label:'bit 6-7：对方前哨站增益点的占领状态', type:'owner', shift:6, allowBoth:false},
-  {key:'enemy_base_buff', label:'bit 8：对方基地增益点的占领状态', type:'binary', bit:8},
-  {key:'enemy_fly_slope_front_tunnel', label:'bit 9：靠近对方一侧飞坡前地形跨越增益点（隧道）中心处场地交互模块卡的状态', type:'detect', bit:9},
-  {key:'enemy_fly_slope_back_tunnel', label:'bit 10：靠近对方一侧飞坡后地形跨越增益点（隧道）中心处场地交互模块卡的状态', type:'detect', bit:10},
-  {key:'ally_fly_slope_front_tunnel', label:'bit 11：靠近己方一侧飞坡前地形跨越增益点（隧道）中心处场地交互模块卡的状态', type:'detect', bit:11},
-  {key:'ally_fly_slope_back_tunnel', label:'bit 12：靠近己方一侧飞坡后地形跨越增益点（隧道）中心处场地交互模块卡的状态', type:'detect', bit:12},
-  {key:'enemy_highland_upper', label:'bit 13：对方地形跨越增益点（高地）上部场地交互模块卡的状态', type:'detect', bit:13},
-  {key:'enemy_fly_slope_back', label:'bit 14：对方地形跨越增益点（飞坡）后部场地交互模块卡的状态', type:'detect', bit:14},
-  {key:'enemy_highway_upper', label:'bit 15：对方地形跨越增益点（公路）上部场地交互模块卡的状态', type:'detect', bit:15},
-];
+const armorLabels = ['加固圆心 X（mm）', '加固圆心 Y（mm）', '加固半径（mm）'];
+const fieldWordLabels = {activation_flags:'增益点激活', terrain_control_flags:'地形跨越与阵地控制'};
+let fieldStatusLayout = null;
 const rfProfiles = {
   red: {
     info: {freq_mhz: 433.2, bandwidth_mhz: 0.54, sensitivity: 0},
@@ -374,29 +357,35 @@ function buildFields() {
   document.getElementById('positionFields').innerHTML = robots.map(([id,label], i) =>
     `<div><label>${label} X 坐标</label><input data-pos="${i}" data-axis="x" type="number" oninput="markTxDataDirty()"></div><div><label>${label} Y 坐标</label><input data-pos="${i}" data-axis="y" type="number" oninput="markTxDataDirty()"></div>`
   ).join('');
-  document.getElementById('hpFields').innerHTML = hpNames.map(([id,label], i) =>
+  document.getElementById('hpFields').innerHTML = robots.map(([id,label], i) =>
     `<div><label>${label} 当前血量</label><input data-hp="${i}" type="number" oninput="markTxDataDirty()"></div>`
   ).join('');
-  document.getElementById('ammoFields').innerHTML = ammoNames.map(([id,label], i) =>
+  document.getElementById('ammoFields').innerHTML = robots.map(([id,label], i) =>
     `<div><label>${label} 剩余发弹量</label><input data-ammo="${i}" type="number" oninput="markTxDataDirty()"></div>`
   ).join('');
-  document.getElementById('buffFields').innerHTML = buffNames.map(([id,label]) => {
-    const count = id === 'buff_sentry' ? 6 : 5;
+  document.getElementById('buffFields').innerHTML = robots.map(([name,label]) => {
+    const id = 'buff_' + name;
+    const count = name === 'sentry' ? 6 : 5;
     return `<div><h3>${label}</h3><div class="grid6">${Array.from({length:count}, (_, i) =>
       `<div><label>${buffLabels[i]}</label><input data-buff="${id}" data-buff-idx="${i}" type="number" oninput="markTxDataDirty()"></div>`
     ).join('')}</div></div>`;
   }).join('');
-  document.getElementById('robotStatusFields').innerHTML = robotStatusNames.map(([id,label], i) =>
+  document.getElementById('robotStatusFields').innerHTML = robots.map(([id,label], i) =>
     `<div><label>${label} 主要状态</label><select data-robot-status="${i}" onchange="markTxDataDirty()">${robotStatusLabels.map((text, value) => `<option value="${value}">${value}：${text}</option>`).join('')}</select></div>`
   ).join('');
-  document.getElementById('fieldStatusFields').innerHTML = fieldItems.map(item => {
-    if (item.type === 'owner') {
-      const both = item.allowBoth ? '<option value="3">被双方占领</option>' : '<option value="3">保留/未知</option>';
-      return `<div><label>${item.label}</label><select data-field="${item.key}" onchange="markTxDataDirty()"><option value="0">未被占领</option><option value="1">被对方占领</option><option value="2">被己方占领</option>${both}</select></div>`;
-    }
-    const text = item.type === 'detect' ? '已检测到' : '已占领';
-    return `<label class="status-pill"><input data-field="${item.key}" type="checkbox" style="width:auto;margin-right:6px;" onchange="markTxDataDirty()">${item.label}：${text}</label>`;
-  }).join('');
+  document.getElementById('armorReinforcementFields').innerHTML = armorLabels.map((label, index) =>
+    `<div><label>${label}</label><input data-armor="${index}" type="number" min="0" max="65535" oninput="markTxDataDirty()"></div>`
+  ).join('');
+}
+
+function buildFieldStatusControls(layout, options) {
+  fieldStatusLayout = layout;
+  document.getElementById('fieldStatusFields').innerHTML = Object.entries(layout).map(([word, fields]) =>
+    `<h3>${fieldWordLabels[word]}</h3><div class="status-grid">${fields.map(([shift, width, label, kind]) => {
+      const choices = options[kind].map(([text], value) => `<option value="${value}">${text}</option>`).join('');
+      return `<label class="status-pill">${label}<select data-field="${word}-${shift}" onchange="markTxDataDirty()">${choices}</select></label>`;
+    }).join('')}</div>`
+  ).join('');
 }
 
 // ==================== 数据收集 ====================
@@ -455,18 +444,18 @@ function gatherTxControl() {
 }
 
 function gatherTxData() {
-  const positions = Array.from({length:6}, (_, i) => ({
+  const positions = robots.map((_, i) => ({
     x: Number(document.querySelector(`[data-pos="${i}"][data-axis="x"]`).value || 0),
     y: Number(document.querySelector(`[data-pos="${i}"][data-axis="y"]`).value || 0)
   }));
-  const hps = Array.from({length:5}, (_, i) => Number(document.querySelector(`[data-hp="${i}"]`).value || 0));
-  const ammo = Array.from({length:5}, (_, i) => Number(document.querySelector(`[data-ammo="${i}"]`).value || 0));
+  const hps = robots.map((_, i) => Number(document.querySelector(`[data-hp="${i}"]`).value || 0));
+  const ammo = robots.map((_, i) => Number(document.querySelector(`[data-ammo="${i}"]`).value || 0));
   const buffs = {};
-  for (const [id] of buffNames) {
+  for (const [name] of robots) {
+    const id = 'buff_' + name;
     buffs[id] = Array.from(document.querySelectorAll(`[data-buff="${id}"]`)).sort((a,b)=>Number(a.dataset.buffIdx)-Number(b.dataset.buffIdx)).map(el => Number(el.value || 0));
   }
-  const status_flags = gatherFieldFlags();
-  const robot_statuses = Array.from({length:5}, (_, i) => Number(document.querySelector(`[data-robot-status="${i}"]`).value || 0));
+  const robot_statuses = robots.map((_, i) => Number(document.querySelector(`[data-robot-status="${i}"]`).value || 0));
   return {
     randomize: document.getElementById('randomize').checked,
     enabled_cmds: Object.fromEntries(Array.from(document.querySelectorAll('[data-cmd-enabled]')).map(el => [el.dataset.cmdEnabled, el.checked])),
@@ -474,7 +463,8 @@ function gatherTxData() {
     positions, hps, ammo, buffs,
     remain_coins: Number(document.getElementById('remain').value || 0),
     total_coins: Number(document.getElementById('total').value || 0),
-    status_flags,
+    ...gatherFieldFlags(),
+    armor_reinforcement_mm: armorLabels.map((_, i) => Number(document.querySelector(`[data-armor="${i}"]`).value || 0)),
     robot_statuses
   };
 }
@@ -488,18 +478,16 @@ function gatherRxSelection() {
 }
 
 function gatherFieldFlags() {
-  let flags = 0;
-  for (const item of fieldItems) {
-    const el = document.querySelector(`[data-field="${item.key}"]`);
-    if (!el) continue;
-    if (item.type === 'owner') {
-      flags |= (Number(el.value) & 0x03) << item.shift;
-    } else if (el.checked) {
-      flags |= 1 << item.bit;
+  const words = {};
+  for (const [word, fields] of Object.entries(fieldStatusLayout || {})) {
+    let flags = 0;
+    for (const [shift, width] of fields) {
+      const input = document.querySelector(`[data-field="${word}-${shift}"]`);
+      flags |= (Number(input.value) & ((1 << width) - 1)) << shift;
     }
+    words[word] = flags >>> 0;
   }
-  document.getElementById('flags').value = '0x' + flags.toString(16).toUpperCase();
-  return flags;
+  return words;
 }
 
 // ==================== 定时同步：Payload 数据（100ms） ====================
@@ -695,13 +683,11 @@ function syncTxPayload(tx, forcePayload=false) {
   setIfNotActive(document.getElementById('secret'), tx.secret_key, forcePayload);
   setIfNotActive(document.getElementById('remain'), tx.remain_coins, forcePayload);
   setIfNotActive(document.getElementById('total'), tx.total_coins, forcePayload);
-  setIfNotActive(
-    document.getElementById('flags'),
-    '0x' + Number(tx.status_flags).toString(16).toUpperCase(),
-    forcePayload
-  );
+  syncFieldFlags(tx, forcePayload);
 
-  syncFieldFlags(Number(tx.status_flags), forcePayload);
+  (tx.armor_reinforcement_mm || []).forEach((value, i) => {
+    setIfNotActive(document.querySelector(`[data-armor="${i}"]`), value, forcePayload);
+  });
 
   tx.positions.forEach((p, i) => {
     setIfNotActive(
@@ -724,7 +710,8 @@ function syncTxPayload(tx, forcePayload=false) {
     setIfNotActive(document.querySelector(`[data-ammo="${i}"]`), v, forcePayload);
   });
 
-  for (const [id] of buffNames) {
+  for (const [name] of robots) {
+    const id = 'buff_' + name;
     (tx[id] || []).forEach((v, i) => {
       setIfNotActive(
         document.querySelector(`[data-buff="${id}"][data-buff-idx="${i}"]`),
@@ -741,16 +728,12 @@ function syncTxPayload(tx, forcePayload=false) {
   updateLocalControlView();
 }
 
-function syncFieldFlags(flags, force=false) {
-  for (const item of fieldItems) {
-    const el = document.querySelector(`[data-field="${item.key}"]`);
-    if (!el) continue;
-    if (!force && document.activeElement === el) continue;
-
-    if (item.type === 'owner') {
-      el.value = String((flags >> item.shift) & 0x03);
-    } else {
-      el.checked = Boolean((flags >> item.bit) & 1);
+function syncFieldFlags(tx, force=false) {
+  for (const [word, fields] of Object.entries(fieldStatusLayout || {})) {
+    for (const [shift, width] of fields) {
+      const input = document.querySelector(`[data-field="${word}-${shift}"]`);
+      const value = (tx[word] >>> shift) & ((1 << width) - 1);
+      setIfNotActive(input, value, force);
     }
   }
 }
@@ -824,6 +807,7 @@ async function refresh(forcePackets=false) {
     console.error('state refresh failed:', err);
     return;
   }
+  if (!fieldStatusLayout) buildFieldStatusControls(data.field_status_layout, data.field_status_options);
   syncUpdatedFlashes(data.updated_seq || {});
   document.getElementById('mode').textContent = data.mode;
   applyMode(data.mode);
@@ -857,10 +841,16 @@ async function refresh(forcePackets=false) {
     ['red', 'CRC16 失败', statRate(diag, 'crc16_fail')],
   ].map(([color, label, value]) => `<div class="status-pill">${lamp(color)}${label}<br><span class="hint">${value}</span></div>`).join('');
   const f = data.rx.field || {};
-  document.getElementById('field').innerHTML = `剩余金币 <span class="${isUpdated('field.remain_coins')}">${cell(f.remain_coins)}</span>，总金币 <span class="${isUpdated('field.total_coins')}">${cell(f.total_coins)}</span>，状态位 <span class="${isUpdated('field.status_flags')}">${f.status_flags === undefined ? '--' : '0x' + Number(f.status_flags).toString(16).toUpperCase()}</span>`;
-  document.getElementById('fieldStatusView').innerHTML = (f.status_items || []).map(item =>
-    `<div class="status-pill">${lamp(item.color)}${item.label}<br><span class="hint">${item.text}</span></div>`
+  document.getElementById('field').innerHTML = `剩余金币 <span class="${isUpdated('field.remain_coins')}">${cell(f.remain_coins)}</span>，总金币 <span class="${isUpdated('field.total_coins')}">${cell(f.total_coins)}</span>`;
+  document.getElementById('fieldStatusView').innerHTML = Object.entries(f.status_items || {}).map(([word, items]) =>
+    `<h3 class="${isUpdated('field.' + word)}">${fieldWordLabels[word]} · 0x${f[word].toString(16).toUpperCase()}</h3>
+     <div class="status-grid">${items.map(item => `<div class="status-pill">${lamp(item.color)}${item.label}<br><span class="hint">${item.text}</span></div>`).join('')}</div>`
   ).join('');
+  const armor = document.getElementById('armorReinforcementView');
+  const region = data.rx.armor_reinforcement_mm;
+  armor.textContent = region ? (region[2] === 0 ? '暂无加固情报' :
+    `装甲加固区：圆心 (${region[0]}, ${region[1]}) mm，半径 ${region[2]} mm`) : '装甲加固区：--';
+  armor.className = `hint ${isUpdated('armor_reinforcement_mm')}`;
   const rxRobots = data.rx.robots || {};
   document.getElementById('robots').innerHTML = robots.map(([n,label]) => {
     const r = rxRobots[n] || {};

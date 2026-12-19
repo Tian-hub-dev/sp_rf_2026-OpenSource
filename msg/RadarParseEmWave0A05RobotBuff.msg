@@ -4,11 +4,6 @@ uint16 hero_cool
 uint8 hero_def
 uint8 hero_vuln
 uint16 hero_atk
-uint8 engineer_heal
-uint16 engineer_cool
-uint8 engineer_def
-uint8 engineer_vuln
-uint16 engineer_atk
 uint8 infantry3_heal
 uint16 infantry3_cool
 uint8 infantry3_def
@@ -26,7 +21,9 @@ uint8 sentry_vuln
 uint16 sentry_atk
 uint8 sentry_posture
 uint8 hero_status
-uint8 engineer_status
 uint8 infantry3_status
 uint8 infantry4_status
 uint8 sentry_status
+uint16 armor_reinforcement_x_mm
+uint16 armor_reinforcement_y_mm
+uint16 armor_reinforcement_radius_mm

@@ -1,4 +1,5 @@
 std_msgs/Header header
 uint16 remain_coins
 uint16 total_coins
-uint32 status_flags
+uint32 activation_flags
+uint32 terrain_control_flags

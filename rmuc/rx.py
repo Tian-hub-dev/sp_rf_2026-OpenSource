@@ -222,8 +222,11 @@ class RxWorker:
         for packet in packets:
             packet["decoded"].append(command)
 
-        self._apply_decoded_business_data(decoded)
         self._remember_packets_for_gui(command, wave_type, packets, decoded)
+        if not decoded["length_valid"]:
+            self.state.log(f"RX 业务包长度异常 {command}，包长 {decoded['payload_len']} B")
+            return
+        self._apply_decoded_business_data(decoded)
         self._emit_decoded_packet(command, decoded)
 
     def _emit_decoded_packet(self, command: str, decoded: dict) -> None:
@@ -324,7 +327,8 @@ class RxWorker:
             updated_keys.extend([
                 "field.remain_coins",
                 "field.total_coins",
-                "field.status_flags",
+                "field.activation_flags",
+                "field.terrain_control_flags",
             ])
 
         elif command == "0x0A05":
@@ -333,7 +337,8 @@ class RxWorker:
                 self.state.rx["robots"].setdefault(robot_name, {}).update(buff)
                 updated_keys.extend([f"robots.{robot_name}.{key}" for key in buff])
             self.state.rx["sentry_posture"] = decoded["sentry_posture"]
-            updated_keys.append("sentry_posture")
+            self.state.rx["armor_reinforcement_mm"] = decoded["armor_reinforcement_mm"]
+            updated_keys.extend(["sentry_posture", "armor_reinforcement_mm"])
             for robot_name, status in decoded["robot_statuses"].items():
                 self.state.rx["robots"].setdefault(robot_name, {})["status"] = status
                 updated_keys.append(f"robots.{robot_name}.status")
@@ -343,11 +348,7 @@ class RxWorker:
             updated_keys.append("secret_key")
 
         self.state.mark_updated(updated_keys)
-        payload_len = int(decoded.get("payload_len", 0))
-        if decoded.get("length_valid", False):
-            self.state.log(f"RX 解包成功 {command}，包长 {payload_len} B")
-        else:
-            self.state.log(f"RX 包长异常 {command}，包长 {payload_len} B，缺失字段已补 0")
+        self.state.log(f"RX 解包成功 {command}，包长 {decoded['payload_len']} B")
 
     def _update_command_stats(self, command: str) -> None:
         """更新包 ID 接收统计，用于网页显示接收频率。"""

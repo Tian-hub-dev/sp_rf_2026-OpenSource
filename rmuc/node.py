@@ -146,7 +146,7 @@ class SoftwareProtocolNode:
         参数:
             patch: 前端传入的 TX patch。
             reset_source_on_category_change: 发送源类别变化时是否清空 TX 已生成数据。
-            clear_on_payload_change: payload 数据变化时是否清空 TX 已生成数据。
+            clear_on_payload_change: 单发射源干扰波的 payload 变化时是否清空 TX 已生成数据。
 
         返回:
             True 表示发送源类别发生变化。
