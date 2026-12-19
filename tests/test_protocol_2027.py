@@ -23,7 +23,9 @@ class Protocol2027Tests(unittest.TestCase):
             with self.subTest(command=command):
                 decoded = decode_payload(command, payload)
                 self.assertTrue(decoded["length_valid"])
-                self.assertEqual(set(decoded[key]), {"hero", "inf3", "inf4", "sentry"})
+                self.assertEqual(set(decoded[key]), {"heavy", "inf3", "inf4", "sentry"})
+                first = {"x": 1, "y": 2} if key == "positions" else 1
+                self.assertEqual(decoded[key]["heavy"], first)
                 self.assertEqual(decoded[key]["sentry"], sentry)
 
         builder = SerialFrameBuilder()
@@ -54,7 +56,7 @@ class Protocol2027Tests(unittest.TestCase):
         self.assertTrue(decoded["length_valid"])
         self.assertNotIn("eng", decoded["buffs"])
         self.assertEqual(decoded["sentry_posture"], 6)
-        self.assertEqual(decoded["robot_statuses"], {"hero": 1, "inf3": 3, "inf4": 0, "sentry": 2})
+        self.assertEqual(decoded["robot_statuses"], {"heavy": 1, "inf3": 3, "inf4": 0, "sentry": 2})
         self.assertEqual(decoded["armor_reinforcement_mm"], [120, 80, 25])
 
     def test_old_length_does_not_replace_last_valid_rx(self):

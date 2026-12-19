@@ -1,5 +1,6 @@
 std_msgs/Header header
-uint16 hero_hp
+# 重装（1 号）血量。
+uint16 heavy_hp
 uint16 infantry3_hp
 uint16 infantry4_hp
 uint16 sentry_hp

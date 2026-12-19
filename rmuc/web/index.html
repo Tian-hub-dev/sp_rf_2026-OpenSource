@@ -247,7 +247,7 @@
     </section>
 
     <div class="card cmd-card tx-area info-only" data-cmd-card="0x0A01">
-      <div class="cmd-title"><span>0x0A01 机器人位置</span><span>单位 cm，顺序：英雄、工程、步兵3、步兵4、空中、哨兵</span></div>
+      <div class="cmd-title"><span>0x0A01 机器人位置</span><span>单位 cm，顺序：重装、步兵3、步兵4、哨兵</span></div>
       <label><input data-cmd-enabled="0x0A01" type="checkbox" style="width:auto;margin-right:6px;" onchange="markTxDataDirty()">启用 0x0A01</label>
       <div id="positionFields" class="grid2"></div>
     </div>
@@ -257,7 +257,7 @@
     </section>
 
     <div class="card cmd-card tx-area info-only" data-cmd-card="0x0A02">
-      <div class="cmd-title"><span>0x0A02 机器人血量</span><span>英雄、工程、步兵3、步兵4、哨兵；协议保留位自动补 0</span></div>
+      <div class="cmd-title"><span>0x0A02 机器人血量</span><span>重装、步兵3、步兵4、哨兵；协议保留位自动补 0</span></div>
       <label><input data-cmd-enabled="0x0A02" type="checkbox" style="width:auto;margin-right:6px;" onchange="markTxDataDirty()">启用 0x0A02</label>
       <div id="hpFields" class="grid2"></div>
     </div>
@@ -267,7 +267,7 @@
     </section>
 
     <div class="card cmd-card tx-area info-only" data-cmd-card="0x0A03">
-      <div class="cmd-title"><span>0x0A03 剩余发弹量</span><span>英雄、步兵3、步兵4、空中、哨兵</span></div>
+      <div class="cmd-title"><span>0x0A03 剩余发弹量</span><span>重装、步兵3、步兵4、哨兵</span></div>
       <label><input data-cmd-enabled="0x0A03" type="checkbox" style="width:auto;margin-right:6px;" onchange="markTxDataDirty()">启用 0x0A03</label>
       <div id="ammoFields" class="grid2"></div>
     </div>
@@ -319,7 +319,8 @@ const packetPaused = {};
 const flashSeq = {};
 const flashUntil = {};
 const packetOrder = ['0x0A06','0x0A01','0x0A02','0x0A03','0x0A04','0x0A05'];
-const robots = [['hero','重装'], ['inf3','步兵3'], ['inf4','步兵4'], ['sentry','哨兵']];
+// 业务字段名与 Python 解包结果对应，网页按相同顺序回填和收集输入。
+const robots = [['heavy','重装'], ['inf3','步兵3'], ['inf4','步兵4'], ['sentry','哨兵']];
 const buffLabels = ['回血增益','热量冷却增益','防御增益','负防御增益','攻击增益','哨兵姿态'];
 const robotStatusLabels = ['存活', '战亡', '无敌不虚弱', '无敌且虚弱'];
 const armorLabels = ['加固圆心 X（mm）', '加固圆心 Y（mm）', '加固半径（mm）'];
@@ -378,6 +379,7 @@ function buildFields() {
   ).join('');
 }
 
+// 后端提供 0x0A04 两组状态字的位移、位宽和选项，这里按组生成表单。
 function buildFieldStatusControls(layout, options) {
   fieldStatusLayout = layout;
   document.getElementById('fieldStatusFields').innerHTML = Object.entries(layout).map(([word, fields]) =>
@@ -477,6 +479,7 @@ function gatherRxSelection() {
   };
 }
 
+// 每组控件各打包成一个无符号状态字，和金币一起交给发射端。
 function gatherFieldFlags() {
   const words = {};
   for (const [word, fields] of Object.entries(fieldStatusLayout || {})) {
@@ -847,6 +850,7 @@ async function refresh(forcePackets=false) {
      <div class="status-grid">${items.map(item => `<div class="status-pill">${lamp(item.color)}${item.label}<br><span class="hint">${item.text}</span></div>`).join('')}</div>`
   ).join('');
   const armor = document.getElementById('armorReinforcementView');
+  // 区分未收过加固区数据和收到半径为 0 的合法数据。
   const region = data.rx.armor_reinforcement_mm;
   armor.textContent = region ? (region[2] === 0 ? '暂无加固情报' :
     `装甲加固区：圆心 (${region[0]}, ${region[1]}) mm，半径 ${region[2]} mm`) : '装甲加固区：--';

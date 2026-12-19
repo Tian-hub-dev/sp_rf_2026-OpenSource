@@ -311,6 +311,7 @@ class TxWorker:
 
     def _build_info_payload_cycle(self) -> tuple[bytes, int]:
         """填满一个空口周期，只保留最后一条帧的未发尾部。"""
+        # 先续发上一周期的帧尾。135 B 周期容不下全量 150 B，每轮只生成实际有位置的帧。
         payload = bytearray(self._info_frame_tail)
         self._info_frame_tail = b""
         enabled = self.state.tx.enabled_cmds
@@ -325,6 +326,7 @@ class TxWorker:
 
         if len(payload) < AIR_PAYLOAD_BYTES_PER_CYCLE:
             payload.extend(os.urandom(AIR_PAYLOAD_BYTES_PER_CYCLE - len(payload)))
+        # 最多保留最后一帧的未发部分，持续轮询时也不会累积多轮旧数据。
         self._info_frame_tail = bytes(payload[AIR_PAYLOAD_BYTES_PER_CYCLE:])
         return bytes(payload[:AIR_PAYLOAD_BYTES_PER_CYCLE]), frame_count
 
@@ -363,7 +365,7 @@ class TxWorker:
             )
         if command == "0x0A05":
             return builder.robot_buff_0x0A05(
-                tx.buff_hero, tx.buff_inf3, tx.buff_inf4, tx.buff_sentry,
+                tx.buff_heavy, tx.buff_inf3, tx.buff_inf4, tx.buff_sentry,
                 tx.robot_statuses, tx.armor_reinforcement_mm,
             )
         raise ValueError(f"unexpected information command: {command}")
@@ -395,11 +397,12 @@ class TxWorker:
         tx.ammo = [random.randint(*AMMO_RANGE) for _ in range(4)]
         tx.remain_coins = random.randint(*COIN_RANGE)
         tx.total_coins = random.randint(tx.remain_coins, COIN_RANGE[1])
+        # 随机测试只选协议已定义的枚举值，两组状态字分别生成。
         for word, fields in FIELD_STATUS_LAYOUT.items():
             flags = sum(random.randrange(len(FIELD_STATUS_OPTIONS[kind])) << shift for shift, _, _, kind in fields)
             setattr(tx, word, flags)
         tx.armor_reinforcement_mm = [random.randint(0, 150) for _ in range(3)]
-        tx.buff_hero = self._random_buff()
+        tx.buff_heavy = self._random_buff()
         tx.buff_inf3 = self._random_buff()
         tx.buff_inf4 = self._random_buff()
         tx.buff_sentry = self._random_buff() + [random.randint(1, 6)]
@@ -529,6 +532,7 @@ class TxWorker:
             tx.total_coins = max(0, min(0xFFFF, int(patch["total_coins"])))
             payload_changed = True
 
+        # 网页分别提交两个无符号 32 位字，也接受十六进制输入。
         for word in FIELD_STATUS_LAYOUT:
             if word in patch:
                 value = int(str(patch[word]), 0)
@@ -550,12 +554,13 @@ class TxWorker:
         """应用 0x0A05 增益状态字段更新。"""
         changed = False
         for attr_name, expected_len in (
-            ("buff_hero", 5),
+            ("buff_heavy", 5),
             ("buff_inf3", 5),
             ("buff_inf4", 5),
             ("buff_sentry", 6),
         ):
             values = buffs.get(attr_name)
+            # 回血/防御/负防御占 1 B，热量冷却和攻击占 2 B。哨兵还附带姿态。
             limits = (0xFF, 0xFFFF, 0xFF, 0xFF, 0xFFFF)
             if expected_len == 6:
                 limits += (6,)

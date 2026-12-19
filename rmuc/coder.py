@@ -42,10 +42,13 @@ from .constants import (
 )
 
 
-POSITION_PAYLOAD = struct.Struct("<hh4xhhhh4xhh")
-HP_PAYLOAD = struct.Struct("<H2xHH2xH")
-AMMO_PAYLOAD = struct.Struct("<HHH2xH")
+# 表 1-41～1-43：重装、步兵 3、步兵 4、哨兵。x 保留空口偏移，组包填零，解包跳过。
+POSITION_PAYLOAD = struct.Struct("<hh4xhhhh4xhh")  # 24 B，偏移 4～7、16～19 保留。
+HP_PAYLOAD = struct.Struct("<H2xHH2xH")  # 12 B，偏移 2～3、8～9 保留。
+AMMO_PAYLOAD = struct.Struct("<HHH2xH")  # 10 B，偏移 6～7 保留。
+# 表 1-44：12 B，两个金币值在偏移 0/2，两组状态字在偏移 4/8。
 FIELD_PAYLOAD = struct.Struct("<HHII")
+# 表 1-45：47 B，偏移 7～13、37 保留，35 是哨兵姿态，41/43/45 是加固圆 X/Y/半径。
 BUFF_PAYLOAD = struct.Struct("<BHBBH7x" + "BHBBH" * 3 + "BBxBBBHHH")
 
 
@@ -166,7 +169,7 @@ class SerialFrameBuilder:
 
     def robot_buff_0x0A05(
         self,
-        hero: list[int],
+        heavy: list[int],
         inf3: list[int],
         inf4: list[int],
         sentry: list[int],
@@ -175,7 +178,7 @@ class SerialFrameBuilder:
     ) -> bytes:
         """生成增益、主要状态和加固圆形区域数据。"""
         payload = BUFF_PAYLOAD.pack(
-            *hero, *inf3, *inf4, *sentry, *robot_statuses, *armor_reinforcement_mm,
+            *heavy, *inf3, *inf4, *sentry, *robot_statuses, *armor_reinforcement_mm,
         )
         return self.pack(CMD_ROBOT_BUFF, payload)
 
@@ -334,6 +337,7 @@ class BusinessDecoder:
             for index, name in enumerate(ROBOT_NAMES):
                 start = index * 5
                 buffs[name] = dict(zip(("heal", "cool", "def", "vuln", "atk"), values[start:start + 5]))
+            # 解包结果已跳过保留字节，每台机器人占 5 个值，姿态紧跟第 4 台的增益。
             result.update(
                 buffs=buffs,
                 sentry_posture=values[20],
@@ -346,6 +350,7 @@ class BusinessDecoder:
             result["key"] = payload.decode("ascii", errors="replace")
             return result
 
+        # CRC 正确也可能是旧赛季包长。保留原始数据用于诊断，避免把异常帧补零后发布。
         result.update(length_valid=False, payload_hex=payload.hex().upper())
         return result
 

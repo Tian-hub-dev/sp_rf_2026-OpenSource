@@ -1,9 +1,10 @@
 std_msgs/Header header
-uint8 hero_heal
-uint16 hero_cool
-uint8 hero_def
-uint8 hero_vuln
-uint16 hero_atk
+# 重装（1 号）增益，字段顺序对应表 1-45。
+uint8 heavy_heal
+uint16 heavy_cool
+uint8 heavy_def
+uint8 heavy_vuln
+uint16 heavy_atk
 uint8 infantry3_heal
 uint16 infantry3_cool
 uint8 infantry3_def
@@ -20,10 +21,11 @@ uint8 sentry_def
 uint8 sentry_vuln
 uint16 sentry_atk
 uint8 sentry_posture
-uint8 hero_status
+uint8 heavy_status
 uint8 infantry3_status
 uint8 infantry4_status
 uint8 sentry_status
+# 加固圆的三个字段对应数据段偏移 41/43/45，单位 mm，半径 0 表示暂无情报。
 uint16 armor_reinforcement_x_mm
 uint16 armor_reinforcement_y_mm
 uint16 armor_reinforcement_radius_mm

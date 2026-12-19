@@ -52,8 +52,10 @@ CMD_FIELD_STATUS = 0x0A04
 CMD_ROBOT_BUFF = 0x0A05
 CMD_INTERFERENCE_KEY = 0x0A06
 
-# RMUC 2027 通信协议表 1-44。每项为 (起始 bit, 位宽, 名称, 枚举类型)。
-ROBOT_NAMES = ("hero", "inf3", "inf4", "sentry")
+# 重装对应协议 1 号位。这里的顺序只列有效兵种，保留字节由 coder.py 的格式串处理。
+ROBOT_NAMES = ("heavy", "inf3", "inf4", "sentry")
+
+# 表 1-44 把状态分成两个 32 位字，各自从 bit 0 编号。每项为 (起始 bit, 位宽, 名称, 枚举类型)。
 FIELD_STATUS_LAYOUT = {
     "activation_flags": (
         (0, 1, "对方补给区", "active"),
@@ -97,6 +99,7 @@ FIELD_STATUS_LAYOUT = {
     ),
 }
 
+# “未下发激活状态”和“未激活”是不同值，解包和网页都使用这份枚举。
 _ACTIVATION_OPTIONS = (("未激活", "off"), ("对方激活", "red"), ("己方激活", "green"))
 FIELD_STATUS_OPTIONS = {
     "active": _ACTIVATION_OPTIONS[:2],

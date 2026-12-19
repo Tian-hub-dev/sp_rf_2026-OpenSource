@@ -202,21 +202,24 @@ class TxConfig:
     })
 
     secret_key: str = "ABC123"
+    # 坐标、血量和弹量都按重装、步兵 3、步兵 4、哨兵的顺序存有效值。
     positions: list[tuple[int, int]] = field(default_factory=lambda: [(150, 150)] * 4)
     hps: list[int] = field(default_factory=lambda: [500, 250, 250, 400])
     ammo: list[int] = field(default_factory=lambda: [100, 50, 50, 200])
 
     remain_coins: int = 200
     total_coins: int = 600
+    # 0x0A04 的两个状态字对应偏移 4 和 8，分别供网页发射控件填写。
     activation_flags: int = 0
     terrain_control_flags: int = 0
 
-    buff_hero: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    buff_heavy: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_inf3: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_inf4: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     buff_sentry: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0, 1])
     # 顺序为重装、步兵3、步兵4、哨兵。
     robot_statuses: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+    # 依次为加固圆圆心 X、Y 和半径，单位 mm。
     armor_reinforcement_mm: list[int] = field(default_factory=lambda: [0, 0, 0])
 
 
@@ -363,6 +366,7 @@ class RuntimeState:
         data["sdr_params"] = self.build_sdr_params()
         data["counters"]["parse_success_rate"] = self.counters.parse_success_rate
         data["cmd_max_air_packets"] = CMD_MAX_AIR_PACKETS
+        # 网页表单与 Python 解码共用协议位定义，避免两处维护时位移不一致。
         data["field_status_layout"] = FIELD_STATUS_LAYOUT
         data["field_status_options"] = FIELD_STATUS_OPTIONS
         return data

@@ -1,6 +1,7 @@
 std_msgs/Header header
-int16 hero_x
-int16 hero_y
+# 重装（1 号）坐标，单位 cm。
+int16 heavy_x
+int16 heavy_y
 int16 infantry3_x
 int16 infantry3_y
 int16 infantry4_x

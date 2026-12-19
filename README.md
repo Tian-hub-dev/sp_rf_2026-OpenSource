@@ -299,7 +299,7 @@ ros2 topic pub --once /rmuc/demod_config \
 | **/rmuc/rx/packet_0x0a05** | 0x0A05 机器人增益与哨兵姿态 |
 | **/rmuc/rx/packet_0x0a06** | 0x0A06 干扰波密钥 |
 
-2027 版沿用话题名，更新了 0x0A01～0x0A05 的消息字段。升级后重新构建并加载 ROS 2 包。
+2027 版沿用话题名，重装（1 号）相关字段统一使用 `heavy`，例如 `heavy_x`、`heavy_hp` 和 `heavy_ammo`。升级后重新构建并加载 ROS 2 包。
 
 ## 7. 运行后的预期效果
 

@@ -222,6 +222,7 @@ class RxWorker:
         for packet in packets:
             packet["decoded"].append(command)
 
+        # 诊断继续显示实际包长和空口字节，业务状态与 ROS 2 只接收合法数据段。
         self._remember_packets_for_gui(command, wave_type, packets, decoded)
         if not decoded["length_valid"]:
             self.state.log(f"RX 业务包长度异常 {command}，包长 {decoded['payload_len']} B")
@@ -337,6 +338,7 @@ class RxWorker:
                 self.state.rx["robots"].setdefault(robot_name, {}).update(buff)
                 updated_keys.extend([f"robots.{robot_name}.{key}" for key in buff])
             self.state.rx["sentry_posture"] = decoded["sentry_posture"]
+            # 半径为 0 是协议中的“暂无情报”，仍保存原值供显示和发布。
             self.state.rx["armor_reinforcement_mm"] = decoded["armor_reinforcement_mm"]
             updated_keys.extend(["sentry_posture", "armor_reinforcement_mm"])
             for robot_name, status in decoded["robot_statuses"].items():
