@@ -324,7 +324,8 @@ class RxWorker:
             updated_keys.extend([
                 "field.remain_coins",
                 "field.total_coins",
-                "field.status_flags",
+                "field.activation_flags",
+                "field.terrain_control_flags",
             ])
 
         elif command == "0x0A05":
@@ -333,7 +334,8 @@ class RxWorker:
                 self.state.rx["robots"].setdefault(robot_name, {}).update(buff)
                 updated_keys.extend([f"robots.{robot_name}.{key}" for key in buff])
             self.state.rx["sentry_posture"] = decoded["sentry_posture"]
-            updated_keys.append("sentry_posture")
+            self.state.rx["armor_reinforcement_mm"] = decoded["armor_reinforcement_mm"]
+            updated_keys.extend(["sentry_posture", "armor_reinforcement_mm"])
             for robot_name, status in decoded["robot_statuses"].items():
                 self.state.rx["robots"].setdefault(robot_name, {})["status"] = status
                 updated_keys.append(f"robots.{robot_name}.status")

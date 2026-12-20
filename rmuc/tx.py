@@ -31,6 +31,8 @@ from .constants import (
     AIR_PACKETS_PER_CYCLE,
     AIR_PAYLOAD_BYTES_PER_CYCLE,
     AIR_PAYLOAD_LEN,
+    FIELD_STATUS_LAYOUT,
+    FIELD_STATUS_OPTIONS,
     WaveType,
 )
 from .sdr_link import SdrLink, TxChannel
@@ -401,18 +403,19 @@ class TxWorker:
                     self.serial_frame_builder.field_status_0x0A04(
                         tx.remain_coins,
                         tx.total_coins,
-                        tx.status_flags,
+                        tx.activation_flags,
+                        tx.terrain_control_flags,
                     )
                 )
             elif cmd_id == "0x0A05":
                 frames.append(
                     self.serial_frame_builder.robot_buff_0x0A05(
-                        tx.buff_hero,
-                        tx.buff_eng,
+                        tx.buff_heavy,
                         tx.buff_inf3,
                         tx.buff_inf4,
                         tx.buff_sentry,
                         tx.robot_statuses,
+                        tx.armor_reinforcement_mm,
                     )
                 )
 
@@ -446,19 +449,21 @@ class TxWorker:
 
         tx.positions = [
             (random.randint(*FIELD_X_RANGE_CM), random.randint(*FIELD_Y_RANGE_CM))
-            for _ in range(6)
+            for _ in range(4)
         ]
-        tx.hps = [random.randint(*ROBOT_HP_RANGE) for _ in range(5)]
-        tx.ammo = [random.randint(*AMMO_RANGE) for _ in range(5)]
+        tx.hps = [random.randint(*ROBOT_HP_RANGE) for _ in range(4)]
+        tx.ammo = [random.randint(*AMMO_RANGE) for _ in range(4)]
         tx.remain_coins = random.randint(*COIN_RANGE)
         tx.total_coins = random.randint(tx.remain_coins, COIN_RANGE[1])
-        tx.status_flags = random.randint(0, 0xFFFF)
-        tx.buff_hero = self._random_buff()
-        tx.buff_eng = self._random_buff()
+        for word, fields in FIELD_STATUS_LAYOUT.items():
+            flags = sum(random.randrange(len(FIELD_STATUS_OPTIONS[kind])) << shift for shift, _, _, kind in fields)
+            setattr(tx, word, flags)
+        tx.armor_reinforcement_mm = [random.randint(0, 150) for _ in range(3)]
+        tx.buff_heavy = self._random_buff()
         tx.buff_inf3 = self._random_buff()
         tx.buff_inf4 = self._random_buff()
         tx.buff_sentry = self._random_buff() + [random.randint(1, 6)]
-        tx.robot_statuses = [random.randint(0, 3) for _ in range(5)]
+        tx.robot_statuses = [random.randint(0, 3) for _ in range(4)]
 
     @staticmethod
     def _random_buff() -> list[int]:
@@ -559,13 +564,13 @@ class TxWorker:
                 payload_changed = True
 
         if "hps" in patch:
-            hps = self._parse_int_list(patch["hps"], expected_len=5)
+            hps = self._parse_int_list(patch["hps"], expected_len=4)
             if hps is not None:
                 tx.hps = hps
                 payload_changed = True
 
         if "ammo" in patch:
-            ammo = self._parse_int_list(patch["ammo"], expected_len=5)
+            ammo = self._parse_int_list(patch["ammo"], expected_len=4)
             if ammo is not None:
                 tx.ammo = ammo
                 payload_changed = True
@@ -582,12 +587,19 @@ class TxWorker:
             tx.total_coins = int(patch["total_coins"])
             payload_changed = True
 
-        if "status_flags" in patch:
-            tx.status_flags = int(str(patch["status_flags"]), 0)
-            payload_changed = True
+        for word in FIELD_STATUS_LAYOUT:
+            if word in patch:
+                setattr(tx, word, int(str(patch[word]), 0))
+                payload_changed = True
+
+        if "armor_reinforcement_mm" in patch:
+            region = self._parse_int_list(patch["armor_reinforcement_mm"], expected_len=3)
+            if region is not None:
+                tx.armor_reinforcement_mm = region
+                payload_changed = True
 
         if "robot_statuses" in patch:
-            parsed_statuses = self._parse_int_list(patch["robot_statuses"], expected_len=5)
+            parsed_statuses = self._parse_int_list(patch["robot_statuses"], expected_len=4)
             if parsed_statuses is not None:
                 tx.robot_statuses = parsed_statuses
                 payload_changed = True
@@ -598,8 +610,7 @@ class TxWorker:
         """应用 0x0A05 增益状态字段更新。"""
         changed = False
         for attr_name, expected_len in (
-            ("buff_hero", 5),
-            ("buff_eng", 5),
+            ("buff_heavy", 5),
             ("buff_inf3", 5),
             ("buff_inf4", 5),
             ("buff_sentry", 6),
@@ -622,7 +633,7 @@ class TxWorker:
     @staticmethod
     def _parse_positions(raw_positions) -> list[tuple[int, int]] | None:
         """解析前端 positions 字段，兼容 dict 和二元序列两种格式。"""
-        if not isinstance(raw_positions, list) or len(raw_positions) != 6:
+        if not isinstance(raw_positions, list) or len(raw_positions) != 4:
             return None
 
         parsed: list[tuple[int, int]] = []

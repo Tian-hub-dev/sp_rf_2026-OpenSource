@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""RMUC2026-NC ROS2 桥接模块。
+"""RMUC 2027 ROS2 桥接模块。
 
 本模块把当前工程内部的 RuntimeState / RX 解包事件映射到 ROS2：
 - 订阅解调参数配置，并以 ROS2 配置为最高优先级更新网页状态和 SDR 参数；
@@ -187,8 +187,7 @@ class RadarParseEmWaveRos2Bridge:
             msg = RadarParseEmWave0A02RobotHp()
             self._fill_header(msg, "rmuc_0a02")
             hp = decoded.get("hp", {})
-            msg.hero_hp = self._uint16(hp.get("hero"))
-            msg.engineer_hp = self._uint16(hp.get("eng"))
+            msg.heavy_hp = self._uint16(hp.get("heavy"))
             msg.infantry3_hp = self._uint16(hp.get("inf3"))
             msg.infantry4_hp = self._uint16(hp.get("inf4"))
             msg.sentry_hp = self._uint16(hp.get("sentry"))
@@ -198,10 +197,9 @@ class RadarParseEmWaveRos2Bridge:
             msg = RadarParseEmWave0A03RobotAmmo()
             self._fill_header(msg, "rmuc_0a03")
             ammo = decoded.get("ammo", {})
-            msg.hero_ammo = self._uint16(ammo.get("hero"))
+            msg.heavy_ammo = self._uint16(ammo.get("heavy"))
             msg.infantry3_ammo = self._uint16(ammo.get("inf3"))
             msg.infantry4_ammo = self._uint16(ammo.get("inf4"))
-            msg.aerial_ammo = self._uint16(ammo.get("aerial"))
             msg.sentry_ammo = self._uint16(ammo.get("sentry"))
             return msg
 
@@ -211,7 +209,9 @@ class RadarParseEmWaveRos2Bridge:
             field = decoded.get("field", {})
             msg.remain_coins = self._uint16(field.get("remain_coins"))
             msg.total_coins = self._uint16(field.get("total_coins"))
-            msg.status_flags = self._uint32(field.get("status_flags"))
+            # 保留两个原始状态字，订阅端可按表 1-44 独立解析。
+            msg.activation_flags = self._uint32(field.get("activation_flags"))
+            msg.terrain_control_flags = self._uint32(field.get("terrain_control_flags"))
             return msg
 
         if command == "0x0A05":
@@ -237,11 +237,9 @@ class RadarParseEmWaveRos2Bridge:
     def _fill_position_msg(msg: RadarParseEmWave0A01RobotPosition, positions: dict) -> None:
         """填充 0x0A01 机器人位置消息。"""
         mapping = {
-            "hero": ("hero_x", "hero_y"),
-            "eng": ("engineer_x", "engineer_y"),
+            "heavy": ("heavy_x", "heavy_y"),
             "inf3": ("infantry3_x", "infantry3_y"),
             "inf4": ("infantry4_x", "infantry4_y"),
-            "aerial": ("aerial_x", "aerial_y"),
             "sentry": ("sentry_x", "sentry_y"),
         }
         for robot_name, (x_attr, y_attr) in mapping.items():
@@ -250,11 +248,10 @@ class RadarParseEmWaveRos2Bridge:
             setattr(msg, y_attr, int(position.get("y", 0)))
 
     def _fill_buff_msg(self, msg: RadarParseEmWave0A05RobotBuff, decoded: dict) -> None:
-        """填充 V2 版 0x0A05 增益、哨兵姿态和主要状态消息。"""
+        """填充 2027 版 0x0A05 增益、主要状态和加固区域消息。"""
         buffs = decoded.get("buffs", {})
         prefix_map = {
-            "hero": "hero",
-            "eng": "engineer",
+            "heavy": "heavy",
             "inf3": "infantry3",
             "inf4": "infantry4",
             "sentry": "sentry",
@@ -269,11 +266,15 @@ class RadarParseEmWaveRos2Bridge:
 
         statuses = decoded.get("robot_statuses", {})
         msg.sentry_posture = self._uint8(decoded.get("sentry_posture"))
-        msg.hero_status = self._uint8(statuses.get("hero"))
-        msg.engineer_status = self._uint8(statuses.get("eng"))
+        msg.heavy_status = self._uint8(statuses.get("heavy"))
         msg.infantry3_status = self._uint8(statuses.get("inf3"))
         msg.infantry4_status = self._uint8(statuses.get("inf4"))
         msg.sentry_status = self._uint8(statuses.get("sentry"))
+        # 2027 新增的加固圆三项均按 mm 发布，半径 0 仍保留其协议含义。
+        x, y, radius = decoded["armor_reinforcement_mm"]
+        msg.armor_reinforcement_x_mm = self._uint16(x)
+        msg.armor_reinforcement_y_mm = self._uint16(y)
+        msg.armor_reinforcement_radius_mm = self._uint16(radius)
 
     @staticmethod
     def _uint8(value) -> int:

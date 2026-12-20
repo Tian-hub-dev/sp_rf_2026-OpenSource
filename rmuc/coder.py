@@ -35,8 +35,21 @@ from .constants import (
     CRC8_TABLE,
     CRC16_INIT,
     CRC16_TABLE,
+    FIELD_STATUS_LAYOUT,
+    FIELD_STATUS_OPTIONS,
+    ROBOT_NAMES,
     WaveType,
 )
+
+
+# 表 1-41～1-43：重装、步兵 3、步兵 4、哨兵。x 保留空口偏移，组包填零，解包跳过。
+POSITION_PAYLOAD = struct.Struct("<hh4xhhhh4xhh")  # 24 B，偏移 4～7、16～19 保留。
+HP_PAYLOAD = struct.Struct("<H2xHH2xH")  # 12 B，偏移 2～3、8～9 保留。
+AMMO_PAYLOAD = struct.Struct("<HHH2xH")  # 10 B，偏移 6～7 保留。
+# 表 1-44：12 B，两个金币值在偏移 0/2，两组状态字在偏移 4/8。
+FIELD_PAYLOAD = struct.Struct("<HHII")
+# 表 1-45：47 B，偏移 7～13、37 保留，35 是哨兵姿态，41/43/45 是加固圆 X/Y/半径。
+BUFF_PAYLOAD = struct.Struct("<BHBBH7x" + "BHBBH" * 3 + "BBxBBBHHH")
 
 
 # ==================== CRC ====================
@@ -129,79 +142,43 @@ class SerialFrameBuilder:
         return raw
 
     def robot_position_0x0A01(self, positions: list[tuple[int, int]]) -> bytes:
-        """生成 0x0A01 机器人位置包。
-
-        6 个机器人，每个机器人包含 X/Y 两个 int16 小端坐标，单位 cm。
-        """
-        if len(positions) != 6:
-            raise ValueError("0x0A01 requires 6 robot positions")
-
-        flat_values: list[int] = []
-        for x_cm, y_cm in positions:
-            flat_values.extend([x_cm, y_cm])
-        return self.pack(CMD_ROBOT_POSITION, struct.pack("<12h", *flat_values))
+        """按重装、步兵3、步兵4、哨兵的顺序生成坐标包，单位 cm。"""
+        coordinates = [value for position in positions for value in position]
+        return self.pack(CMD_ROBOT_POSITION, POSITION_PAYLOAD.pack(*coordinates))
 
     def robot_hp_0x0A02(self, hps: list[int]) -> bytes:
-        """生成 0x0A02 机器人血量包。
-
-        GUI 输入 5 个有效值：英雄、工程、步兵3、步兵4、哨兵。
-        协议中第 5 个位置为保留位，因此这里自动补 0。
-        """
-        if len(hps) == 5:
-            hps = [hps[0], hps[1], hps[2], hps[3], 0, hps[4]]
-        if len(hps) != 6:
-            raise ValueError("0x0A02 requires 5 values plus reserved slot, or 6 raw values")
-        return self.pack(CMD_ROBOT_HP, struct.pack("<6H", *hps))
+        """生成血量包，保留位由格式串填零。"""
+        return self.pack(CMD_ROBOT_HP, HP_PAYLOAD.pack(*hps))
 
     def robot_ammo_0x0A03(self, ammo: list[int]) -> bytes:
-        """生成 0x0A03 剩余发弹量包。"""
-        if len(ammo) != 5:
-            raise ValueError("0x0A03 requires 5 ammo values")
-        return self.pack(CMD_ROBOT_AMMO, struct.pack("<5H", *ammo))
+        """生成允许发弹量包，保留位由格式串填零。"""
+        return self.pack(CMD_ROBOT_AMMO, AMMO_PAYLOAD.pack(*ammo))
 
     def field_status_0x0A04(
         self,
         remain_coins: int,
         total_coins: int,
-        status_flags: int,
+        activation_flags: int,
+        terrain_control_flags: int,
     ) -> bytes:
-        """生成 0x0A04 经济与场地状态包。
-
-        remain/total 为 uint16 小端，status_flags 为 uint32 小端。
-        """
+        """生成金币、增益点激活与地形跨越/阵地控制状态。"""
         return self.pack(
             CMD_FIELD_STATUS,
-            struct.pack("<HHI", remain_coins, total_coins, status_flags),
+            FIELD_PAYLOAD.pack(remain_coins, total_coins, activation_flags, terrain_control_flags),
         )
 
     def robot_buff_0x0A05(
         self,
-        hero: list[int],
-        eng: list[int],
+        heavy: list[int],
         inf3: list[int],
         inf4: list[int],
         sentry: list[int],
         robot_statuses: list[int],
+        armor_reinforcement_mm: list[int],
     ) -> bytes:
-        """生成 0x0A05 增益状态、哨兵姿态与机器人主要状态包。"""
-        for name, values in (
-            ("hero", hero),
-            ("eng", eng),
-            ("inf3", inf3),
-            ("inf4", inf4),
-        ):
-            if len(values) != 5:
-                raise ValueError(f"0x0A05 {name} buff requires 5 values")
-        if len(sentry) != 6:
-            raise ValueError("0x0A05 sentry buff requires 6 values")
-        if len(robot_statuses) != 5:
-            raise ValueError("0x0A05 robot statuses require 5 values")
-
-        sentry_buff = sentry[:5]
-        sentry_posture = sentry[5]
-        payload = struct.pack(
-            "<" + ("BHBBH" * 5) + "B" + ("B" * 5),
-            *(hero + eng + inf3 + inf4 + sentry_buff + [sentry_posture] + robot_statuses),
+        """生成增益、主要状态和加固圆形区域数据。"""
+        payload = BUFF_PAYLOAD.pack(
+            *heavy, *inf3, *inf4, *sentry, *robot_statuses, *armor_reinforcement_mm,
         )
         return self.pack(CMD_ROBOT_BUFF, payload)
 
@@ -325,91 +302,51 @@ class BusinessDecoder:
         payload_len = len(payload)
         command = f"0x{frame.cmd_id:04X}"
 
-        if frame.cmd_id == CMD_ROBOT_POSITION and payload_len == 24:
-            values = struct.unpack("<12h", payload)
-            names = ["hero", "eng", "inf3", "inf4", "aerial", "sentry"]
-            return {
-                "cmd": "0x0A01",
-                "payload_len": payload_len,
-                "length_valid": True,
-                "positions": {
-                    name: {"x": values[index * 2], "y": values[index * 2 + 1]}
-                    for index, name in enumerate(names)
+        result = {"cmd": command, "payload_len": payload_len, "length_valid": True}
+
+        if frame.cmd_id == CMD_ROBOT_POSITION and payload_len == POSITION_PAYLOAD.size:
+            coordinates = iter(POSITION_PAYLOAD.unpack(payload))
+            result["positions"] = {
+                name: {"x": next(coordinates), "y": next(coordinates)} for name in ROBOT_NAMES
+            }
+            return result
+
+        if frame.cmd_id == CMD_ROBOT_HP and payload_len == HP_PAYLOAD.size:
+            result["hp"] = dict(zip(ROBOT_NAMES, HP_PAYLOAD.unpack(payload)))
+            return result
+
+        if frame.cmd_id == CMD_ROBOT_AMMO and payload_len == AMMO_PAYLOAD.size:
+            result["ammo"] = dict(zip(ROBOT_NAMES, AMMO_PAYLOAD.unpack(payload)))
+            return result
+
+        if frame.cmd_id == CMD_FIELD_STATUS and payload_len == FIELD_PAYLOAD.size:
+            remain, total, activation, terrain_control = FIELD_PAYLOAD.unpack(payload)
+            result["field"] = {
+                "remain_coins": remain,
+                "total_coins": total,
+                "activation_flags": activation,
+                "terrain_control_flags": terrain_control,
+                "status_items": {
+                    "activation_flags": BusinessDecoder._decode_field_flags("activation_flags", activation),
+                    "terrain_control_flags": BusinessDecoder._decode_field_flags("terrain_control_flags", terrain_control),
                 },
             }
+            return result
 
-        if frame.cmd_id == CMD_ROBOT_HP and payload_len == 12:
-            values = struct.unpack("<6H", payload)
-            return {
-                "cmd": "0x0A02",
-                "payload_len": payload_len,
-                "length_valid": True,
-                "hp": {
-                    "hero": values[0],
-                    "eng": values[1],
-                    "inf3": values[2],
-                    "inf4": values[3],
-                    "sentry": values[5],
-                },
-            }
-
-        if frame.cmd_id == CMD_ROBOT_AMMO and payload_len == 10:
-            values = struct.unpack("<5H", payload)
-            return {
-                "cmd": "0x0A03",
-                "payload_len": payload_len,
-                "length_valid": True,
-                "ammo": {
-                    "hero": values[0],
-                    "inf3": values[1],
-                    "inf4": values[2],
-                    "aerial": values[3],
-                    "sentry": values[4],
-                },
-            }
-
-        if frame.cmd_id == CMD_FIELD_STATUS and payload_len == 8:
-            remain_coins, total_coins, status_flags = struct.unpack("<HHI", payload)
-            return {
-                "cmd": "0x0A04",
-                "payload_len": payload_len,
-                "length_valid": True,
-                "field": {
-                    "remain_coins": remain_coins,
-                    "total_coins": total_coins,
-                    "status_flags": status_flags,
-                    "status_items": BusinessDecoder._decode_field_flags(status_flags),
-                },
-            }
-
-        if frame.cmd_id == CMD_ROBOT_BUFF and payload_len in (36, 41):
-            # 旧版 36 B 不含机器人主要状态；新版 41 B 在末尾追加 5 个状态字节。
-            if payload_len == 36:
-                values = struct.unpack("<" + ("BHBBH" * 4) + "BHBBHB", payload)
-                robot_statuses = [0] * 5
-            else:
-                values = struct.unpack("<" + ("BHBBH" * 5) + "B" + ("B" * 5), payload)
-                robot_statuses = values[26:31]
-
-            names = ["hero", "eng", "inf3", "inf4", "sentry"]
+        if frame.cmd_id == CMD_ROBOT_BUFF and payload_len == BUFF_PAYLOAD.size:
+            values = BUFF_PAYLOAD.unpack(payload)
             buffs = {}
-            for index, name in enumerate(names):
-                base = index * 5
-                buffs[name] = {
-                    "heal": values[base],
-                    "cool": values[base + 1],
-                    "def": values[base + 2],
-                    "vuln": values[base + 3],
-                    "atk": values[base + 4],
-                }
-            return {
-                "cmd": "0x0A05",
-                "payload_len": payload_len,
-                "length_valid": True,
-                "buffs": buffs,
-                "sentry_posture": values[25],
-                "robot_statuses": dict(zip(names, robot_statuses)),
-            }
+            for index, name in enumerate(ROBOT_NAMES):
+                start = index * 5
+                buffs[name] = dict(zip(("heal", "cool", "def", "vuln", "atk"), values[start:start + 5]))
+            # 解包结果已跳过保留字节，每台机器人占 5 个值，姿态紧跟第 4 台的增益。
+            result.update(
+                buffs=buffs,
+                sentry_posture=values[20],
+                robot_statuses=dict(zip(ROBOT_NAMES, values[21:25])),
+                armor_reinforcement_mm=list(values[25:28]),
+            )
+            return result
 
         if frame.cmd_id == CMD_INTERFERENCE_KEY and payload_len == 6:
             return {
@@ -431,159 +368,30 @@ class BusinessDecoder:
     @staticmethod
     def _default_result(command: str) -> dict:
         """为已知业务命令构造完整零值结果，供异常长度包安全降级。"""
-        if command == "0x0A01":
-            names = ["hero", "eng", "inf3", "inf4", "aerial", "sentry"]
-            return {
-                "cmd": command,
-                "positions": {name: {"x": 0, "y": 0} for name in names},
-            }
-
-        if command == "0x0A02":
-            names = ["hero", "eng", "inf3", "inf4", "sentry"]
-            return {"cmd": command, "hp": {name: 0 for name in names}}
-
-        if command == "0x0A03":
-            names = ["hero", "inf3", "inf4", "aerial", "sentry"]
-            return {"cmd": command, "ammo": {name: 0 for name in names}}
-
-        if command == "0x0A04":
-            return {
-                "cmd": command,
-                "field": {
-                    "remain_coins": 0,
-                    "total_coins": 0,
-                    "status_flags": 0,
-                    "status_items": BusinessDecoder._decode_field_flags(0),
-                },
-            }
-
-        if command == "0x0A05":
-            names = ["hero", "eng", "inf3", "inf4", "sentry"]
-            zero_buff = {"heal": 0, "cool": 0, "def": 0, "vuln": 0, "atk": 0}
-            return {
-                "cmd": command,
-                "buffs": {name: dict(zero_buff) for name in names},
-                "sentry_posture": 0,
-                "robot_statuses": {name: 0 for name in names},
-            }
-
+        layouts = {
+            "0x0A01": POSITION_PAYLOAD,
+            "0x0A02": HP_PAYLOAD,
+            "0x0A03": AMMO_PAYLOAD,
+            "0x0A04": FIELD_PAYLOAD,
+            "0x0A05": BUFF_PAYLOAD,
+        }
         if command == "0x0A06":
             return {"cmd": command, "key": "000000"}
-
-        return {"cmd": command}
-
-    @staticmethod
-    def _decode_field_flags(flags: int) -> list[dict]:
-        """按协议 bit 定义展开 0x0A04 的场地状态位。"""
-        return [
-            BusinessDecoder._binary_item(
-                "enemy_supply_zone",
-                "bit 0：对方补给区占领状态",
-                flags & 0x01,
-                active_color="red",
-            ),
-            BusinessDecoder._owner_item(
-                "enemy_center_highland",
-                "bit 1-2：对方中央高地的占领状态",
-                (flags >> 1) & 0x03,
-                allow_both=False,
-            ),
-            BusinessDecoder._binary_item(
-                "enemy_trapezoid_highland",
-                "bit 3：对方梯形高地的占领状态",
-                (flags >> 3) & 0x01,
-                active_color="red",
-            ),
-            BusinessDecoder._owner_item(
-                "enemy_fortress_buff",
-                "bit 4-5：对方堡垒增益点的占领状态",
-                (flags >> 4) & 0x03,
-                allow_both=True,
-            ),
-            BusinessDecoder._owner_item(
-                "enemy_outpost_buff",
-                "bit 6-7：对方前哨站增益点的占领状态",
-                (flags >> 6) & 0x03,
-                allow_both=False,
-            ),
-            BusinessDecoder._binary_item(
-                "enemy_base_buff",
-                "bit 8：对方基地增益点的占领状态",
-                (flags >> 8) & 0x01,
-                active_color="red",
-            ),
-            BusinessDecoder._detect_item(
-                "enemy_fly_slope_front_tunnel",
-                "bit 9：靠近对方一侧飞坡前地形跨越增益点（隧道）中心处场地交互模块卡的状态",
-                (flags >> 9) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "enemy_fly_slope_back_tunnel",
-                "bit 10：靠近对方一侧飞坡后地形跨越增益点（隧道）中心处场地交互模块卡的状态",
-                (flags >> 10) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "ally_fly_slope_front_tunnel",
-                "bit 11：靠近己方一侧飞坡前地形跨越增益点（隧道）中心处场地交互模块卡的状态",
-                (flags >> 11) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "ally_fly_slope_back_tunnel",
-                "bit 12：靠近己方一侧飞坡后地形跨越增益点（隧道）中心处场地交互模块卡的状态",
-                (flags >> 12) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "enemy_highland_upper",
-                "bit 13：对方地形跨越增益点（高地）上部场地交互模块卡的状态",
-                (flags >> 13) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "enemy_fly_slope_back",
-                "bit 14：对方地形跨越增益点（飞坡）后部场地交互模块卡的状态",
-                (flags >> 14) & 0x01,
-            ),
-            BusinessDecoder._detect_item(
-                "enemy_highway_upper",
-                "bit 15：对方地形跨越增益点（公路）上部场地交互模块卡的状态",
-                (flags >> 15) & 0x01,
-            ),
-        ]
+        layout = layouts.get(command)
+        if layout is None:
+            return {"cmd": command}
+        # 沿用异常长度补零的行为，使用新版布局生成对应的零值字段。
+        return BusinessDecoder.decode(SerialFrame(int(command, 16), bytes(layout.size), 0, b""))
 
     @staticmethod
-    def _binary_item(key: str, label: str, value: int, active_color: str) -> dict:
-        """解析单 bit 占领状态项。"""
-        active = bool(value)
-        return {
-            "key": key,
-            "label": label,
-            "value": int(value),
-            "text": "已占领" if active else "未占领",
-            "color": active_color if active else "off",
-        }
-
-    @staticmethod
-    def _owner_item(key: str, label: str, value: int, allow_both: bool) -> dict:
-        """解析 2 bit 所有权状态项。"""
-        table = {
-            0: ("未被占领", "off"),
-            1: ("被对方占领", "red"),
-            2: ("被己方占领", "green"),
-            3: ("被双方占领" if allow_both else "保留/未知", "yellow" if allow_both else "off"),
-        }
-        text, color = table.get(int(value), ("未知", "off"))
-        return {"key": key, "label": label, "value": int(value), "text": text, "color": color}
-
-    @staticmethod
-    def _detect_item(key: str, label: str, value: int) -> dict:
-        """解析交互模块卡检测状态项。"""
-        active = bool(value)
-        return {
-            "key": key,
-            "label": label,
-            "value": int(value),
-            "text": "已检测到" if active else "未检测到",
-            "color": "red" if active else "off",
-        }
+    def _decode_field_flags(word: str, flags: int) -> list[dict]:
+        items = []
+        for shift, width, label, kind in FIELD_STATUS_LAYOUT[word]:
+            value = (flags >> shift) & ((1 << width) - 1)
+            options = FIELD_STATUS_OPTIONS[kind]
+            text, color = options[value] if value < len(options) else ("保留值", "off")
+            items.append({"label": label, "value": value, "text": text, "color": color})
+        return items
 
 
 # ==================== 字节标签分类 ====================
